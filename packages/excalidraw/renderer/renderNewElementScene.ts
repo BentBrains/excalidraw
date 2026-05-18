@@ -1,14 +1,13 @@
 import { throttleRAF } from "@excalidraw/common";
-
 import {
   getTargetFrame,
   isInvisiblySmallElement,
   renderElement,
   shouldApplyFrameClip,
+  convertToShape,
 } from "@excalidraw/element";
 
 import { bootstrapCanvas, getNormalizedCanvasDimensions } from "./helpers";
-
 import { frameClip } from "./staticScene";
 
 import type { NewElementSceneRenderConfig } from "../scene/types";
@@ -76,6 +75,25 @@ const _renderNewElementScene = ({
         renderConfig,
         appState,
       );
+
+      if (appState.isConvertToShapeEnabled && newElement?.type === "freedraw") {
+        const detectedElement = convertToShape(newElement, appState);
+        if (detectedElement !== newElement) {
+          renderElement(
+            {
+              ...detectedElement,
+              roughness: 0,
+              backgroundColor: "rgba(0,0,0,.05)",
+            },
+            elementsMap,
+            allElementsMap,
+            rc,
+            context,
+            renderConfig,
+            appState,
+          );
+        }
+      }
     } else {
       context.clearRect(0, 0, normalizedWidth, normalizedHeight);
     }

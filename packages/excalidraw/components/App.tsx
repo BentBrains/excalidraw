@@ -260,6 +260,8 @@ import {
   getUncroppedWidthAndHeight,
   getActiveTextElement,
   isEligibleFrameChildType,
+  convertToShape,
+  isFreeDrawElement,
 } from "@excalidraw/element";
 
 import type { GlobalPoint, LocalPoint, Radians } from "@excalidraw/math";
@@ -7067,10 +7069,10 @@ class App extends React.Component<AppProps, AppState> {
       }
     }
 
+    const { newElement } = this.state;
     if (isBindingElementType(this.state.activeTool.type)) {
       // Hovering with a selected tool or creating new linear element via click
       // and point
-      const { newElement } = this.state;
       if (!newElement && isBindingEnabled(this.state)) {
         const globalPoint = pointFrom<GlobalPoint>(
           scenePointerX,
@@ -7096,6 +7098,39 @@ class App extends React.Component<AppProps, AppState> {
             },
           });
         } else if (this.state.suggestedBinding) {
+          this.setState({
+            suggestedBinding: null,
+          });
+        }
+      }
+    } else if (newElement && isFreeDrawElement(newElement)) {
+      const detectedElement = convertToShape(newElement, this.state);
+      if (isBindingElement(detectedElement, false)) {
+        const [x, y] = LinearElementEditor.getPointAtIndexGlobalCoordinates(
+          detectedElement,
+          1,
+          this.scene.getNonDeletedElementsMap(),
+        );
+        const elementsMap = this.scene.getNonDeletedElementsMap();
+        const bindableElement = getHoveredElementForBinding(
+          pointFrom<GlobalPoint>(x, y),
+          this.scene.getNonDeletedElements(),
+          elementsMap,
+          maxBindingDistance_simple(this.state.zoom),
+        );
+        if (bindableElement) {
+          this.setState({
+            suggestedBinding: {
+              element: bindableElement,
+              midPoint: getSnapOutlineMidPoint(
+                pointFrom<GlobalPoint>(x, y),
+                bindableElement,
+                elementsMap,
+                this.state.zoom,
+              ),
+            },
+          });
+        } else {
           this.setState({
             suggestedBinding: null,
           });
@@ -10858,6 +10893,67 @@ class App extends React.Component<AppProps, AppState> {
           points: [...points, pointFrom<LocalPoint>(dx, dy)],
           pressures,
         });
+
+        if (this.state.isConvertToShapeEnabled) {
+          const detectedElement = convertToShape(newElement, this.state);
+
+          if (detectedElement !== newElement) {
+            this.scene.replaceAllElements([
+              ...this.scene
+                .getElementsIncludingDeleted()
+                .filter((el) => el.id !== newElement.id),
+              detectedElement,
+            ]);
+
+            if (isBindingElement(detectedElement)) {
+              const [x, y] =
+                LinearElementEditor.getPointAtIndexGlobalCoordinates(
+                  detectedElement,
+                  1,
+                  this.scene.getNonDeletedElementsMap(),
+                );
+
+              // Set arrowhead
+              this.scene.mutateElement(detectedElement, {
+                startArrowhead: this.state.currentItemStartArrowhead,
+                endArrowhead: this.state.currentItemEndArrowhead,
+              });
+
+              // Set up selectedLinearElement se we can finalize it
+              flushSync(() => {
+                const linearElement = new LinearElementEditor(
+                  detectedElement,
+                  this.scene.getNonDeletedElementsMap(),
+                );
+                this.setState({
+                  newElement: detectedElement,
+                  selectedLinearElement: {
+                    ...linearElement,
+                    pointerOffset: {
+                      x: 0,
+                      y: 0,
+                    },
+                    initialState: {
+                      ...linearElement.initialState,
+                      lastClickedPoint: 1,
+                    },
+                    selectedPointsIndices: [1],
+                  },
+                });
+              });
+
+              this.actionManager.executeAction(actionFinalize, "ui", {
+                event: childEvent,
+                sceneCoords: { x, y },
+              });
+            }
+
+            makeNextSelectedElementIds(
+              { [detectedElement.id]: true },
+              this.state,
+            );
+          }
+        }
 
         this.actionManager.executeAction(actionFinalize);
 
